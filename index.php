@@ -1,18 +1,87 @@
-
 <?php
 
 require __DIR__ . '/connect.php';
 
-$stmt = $pdo->prepare(
-    'SELECT CourseID, CategoryID, CourseTitle, Description,
-            ImageURL, ImageAlt, `Level`, `Length`
-     FROM Course
-     ORDER BY CourseID DESC'
+
+$search = trim($_GET['q'] ?? '');
+$filter = trim($_GET['filter'] ?? '');
+
+
+$page = max(1, (int)($_GET['page'] ?? 1));
+$perPage = 10;
+
+
+$allowedLevels = ['Beginner', 'Intermediate', 'Advanced'];
+
+if (!in_array($filter, $allowedLevels, true)) {
+    $filter = '';
+}
+
+$where = [];
+$params = [];
+
+if ($search !== '') {
+    $where[] = 'CourseTitle LIKE :search';
+    $params['search'] = '%' . $search . '%';
+}
+
+if ($filter !== '') {
+    $where[] = '`Level` = :filter';
+    $params['filter'] = $filter;
+}
+
+$whereSQL = '';
+
+if (!empty($where)) {
+    $whereSQL = ' WHERE ' . implode(' AND ', $where);
+}
+
+
+$countStmt = $pdo->prepare(
+    'SELECT COUNT(*) FROM Course' . $whereSQL
 );
+
+foreach ($params as $key => $value) {
+    $countStmt->bindValue(':' . $key, $value);
+}
+
+$countStmt->execute();
+
+$totalRecords = (int)$countStmt->fetchColumn();
+
+// CALCULATE TOTAL PAGES
+$totalPages = max(1, (int)ceil($totalRecords / $perPage));
+
+$page = min($page, $totalPages);
+
+$offset = ($page - 1) * $perPage;
+
+// FETCH COURSES
+$sql = 'SELECT CourseID, CategoryID, CourseTitle, Description,
+               ImageURL, ImageAlt, `Level`, `Length`
+        FROM Course'
+        . $whereSQL .
+        ' ORDER BY CourseID DESC
+          LIMIT :limit OFFSET :offset';
+
+$stmt = $pdo->prepare($sql);
+
+foreach ($params as $key => $value) {
+    $stmt->bindValue(':' . $key, $value);
+}
+
+$stmt->bindValue(':limit', $perPage, PDO::PARAM_INT);
+$stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
 
 $stmt->execute();
 
 $courses = $stmt->fetchAll();
+
+
+$queryParams = [
+    'q' => $search,
+    'filter' => $filter
+];
 
 ?>
 
@@ -47,10 +116,9 @@ $courses = $stmt->fetchAll();
 
     </header>
 
-
     <main>
 
-        
+    
         <section class="hero" id="home">
 
             <div class="hero-text">
@@ -70,6 +138,7 @@ $courses = $stmt->fetchAll();
                 </p>
 
                 <div class="hero-buttons">
+
                     <a href="#courses" class="primary-btn">
                         Explore Courses
                     </a>
@@ -77,6 +146,7 @@ $courses = $stmt->fetchAll();
                     <a href="#resources" class="secondary-btn">
                         Browse Resources
                     </a>
+
                 </div>
 
                 <div class="hero-info">
@@ -110,83 +180,177 @@ $courses = $stmt->fetchAll();
 
         </section>
 
+    
+        <section class="courses section" id="courses">
 
-<section class="courses section" id="courses">
+            <div class="section-heading">
 
-    <div class="section-heading">
+                <div>
+                    <p class="small-title">LEARN & IMPROVE</p>
+                    <h2>Explore Learning Categories</h2>
+                    <p>Choose a subject and start building your knowledge.</p>
+                </div>
 
-        <div>
-            <p class="small-title">LEARN & IMPROVE</p>
-            <h2>Explore Learning Categories</h2>
-            <p>Choose a subject and start building your knowledge.</p>
-        </div>
+                <a href="add.php" class="view-link">+ Add Course</a>
 
-        <a href="add.php" class="view-link">+ Add Course</a>
+            </div>
 
-    </div>
+            
+            <form
+                method="GET"
+                action="index.php#courses"
+                class="search-form"
+                style="display:flex; gap:12px; flex-wrap:wrap; margin:25px 0;"
+            >
 
-    <div class="course-grid">
+                <input
+                    type="search"
+                    name="q"
+                    placeholder="Search courses..."
+                    value="<?= htmlspecialchars($search, ENT_QUOTES, 'UTF-8') ?>"
+                    style="padding:12px; flex:1; min-width:180px;"
+                >
 
-        <?php if (empty($courses)): ?>
+                <select name="filter" style="padding:12px;">
 
-            <p>No records found.</p>
+                    <option value="">All Levels</option>
 
-        <?php else: ?>
+                    <option value="Beginner"
+                        <?= $filter === 'Beginner' ? 'selected' : '' ?>>
+                        Beginner
+                    </option>
 
-            <?php foreach ($courses as $course): ?>
+                    <option value="Intermediate"
+                        <?= $filter === 'Intermediate' ? 'selected' : '' ?>>
+                        Intermediate
+                    </option>
 
-                <article class="course-card">
+                    <option value="Advanced"
+                        <?= $filter === 'Advanced' ? 'selected' : '' ?>>
+                        Advanced
+                    </option>
 
-                    <img
-                        src="<?= htmlspecialchars($course['ImageURL']) ?>"
-                        alt="<?= htmlspecialchars($course['ImageAlt']) ?>"
-                    >
+                </select>
 
-                    <div class="course-content">
+                <button type="submit" class="primary-btn">
+                    Search
+                </button>
 
-                        <span class="course-tag">
-                            <?= htmlspecialchars($course['Level']) ?>
-                        </span>
+                <a href="index.php#courses" class="secondary-btn">
+                    Reset
+                </a>
 
-                        <h3>
-                            <?= htmlspecialchars($course['CourseTitle']) ?>
-                        </h3>
+            </form>
 
-                        <p>
-                            <?= htmlspecialchars($course['Description']) ?>
-                        </p>
+    
+            <p>
+                Showing <?= count($courses) ?> of <?= $totalRecords ?> courses.
+            </p>
 
-                        <p class="course-meta">
-                            <?= htmlspecialchars($course['Level']) ?>
-                            ·
-                            <?= htmlspecialchars((string)$course['Length']) ?>
-                            weeks
-                        </p>
+            
+            <div class="course-grid">
 
-                        <div class="course-actions">
+                <?php if (empty($courses)): ?>
 
-                            <a href="edit.php?id=<?= (int)$course['CourseID'] ?>">
-                                Edit
-                            </a>
+                    <p>No courses found. Try another search.</p>
 
-                            <a href="delete.php?id=<?= (int)$course['CourseID'] ?>">
-                                Delete
-                            </a>
+                <?php else: ?>
 
-                        </div>
+                    <?php foreach ($courses as $course): ?>
 
-                    </div>
+                        <article class="course-card">
 
-                </article>
+                            
+                            <?php if (!empty($course['ImageURL'])): ?>
 
-            <?php endforeach; ?>
+                                <img
+                                    src="<?= htmlspecialchars($course['ImageURL'], ENT_QUOTES, 'UTF-8') ?>"
+                                    alt="<?= htmlspecialchars($course['ImageAlt'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                >
 
-        <?php endif; ?>
+                            <?php endif; ?>
 
-    </div>
+                            <div class="course-content">
 
-</section>
+                                <span class="course-tag">
+                                    <?= htmlspecialchars($course['Level'] ?? '', ENT_QUOTES, 'UTF-8') ?>
+                                </span>
 
+                                <h3>
+                                    <?= htmlspecialchars($course['CourseTitle'], ENT_QUOTES, 'UTF-8') ?>
+                                </h3>
+
+                                <p>
+                                    <?= htmlspecialchars($course['Description'] ?? '', ENT_QUOTES, 'UTF-8') ?>
+                                </p>
+
+                                <p class="course-meta">
+
+                                    <?= htmlspecialchars($course['Level'] ?? '', ENT_QUOTES, 'UTF-8') ?>
+
+                                    ·
+
+                                    <?= htmlspecialchars((string)$course['Length'], ENT_QUOTES, 'UTF-8') ?>
+
+                                    weeks
+
+                                </p>
+
+                                <div class="course-actions">
+
+                                    <a href="edit.php?id=<?= (int)$course['CourseID'] ?>">
+                                        Edit
+                                    </a>
+
+                                    <a href="delete.php?id=<?= (int)$course['CourseID'] ?>">
+                                        Delete
+                                    </a>
+
+                                </div>
+
+                            </div>
+
+                        </article>
+
+                    <?php endforeach; ?>
+
+                <?php endif; ?>
+
+            </div>
+
+            
+            <?php if ($totalPages > 1): ?>
+
+                <div
+                    class="pagination"
+                    style="display:flex; justify-content:center; align-items:center; gap:12px; margin:30px 0;"
+                >
+
+                    <?php if ($page > 1): ?>
+
+                        <a href="index.php?<?= htmlspecialchars(http_build_query(array_merge($queryParams, ['page' => $page - 1])), ENT_QUOTES, 'UTF-8') ?>#courses">
+                            ← Previous
+                        </a>
+
+                    <?php endif; ?>
+
+                    <span>
+                        Page <?= $page ?> of <?= $totalPages ?>
+                    </span>
+
+                    <?php if ($page < $totalPages): ?>
+
+                        <a href="index.php?<?= htmlspecialchars(http_build_query(array_merge($queryParams, ['page' => $page + 1])), ENT_QUOTES, 'UTF-8') ?>#courses">
+                            Next →
+                        </a>
+
+                    <?php endif; ?>
+
+                </div>
+
+            <?php endif; ?>
+
+        </section>
 
         
         <section class="learning-layout section" id="resources">
@@ -196,7 +360,6 @@ $courses = $stmt->fetchAll();
                 <div class="section-heading">
 
                     <div>
-
                         <p class="small-title">STUDY LIBRARY</p>
 
                         <h2>Learning Resources</h2>
@@ -204,102 +367,89 @@ $courses = $stmt->fetchAll();
                         <p>
                             Useful materials to support your academic journey.
                         </p>
-
                     </div>
 
                 </div>
-
 
                 <article class="resource-item">
 
                     <div class="resource-icon">📘</div>
 
                     <div class="resource-description">
-
                         <h3>Study Notes</h3>
 
                         <p>
                             Quick notes, summaries, and important concepts.
                         </p>
-
                     </div>
 
-                    <a href="https://www.w3schools.com/" target="_blank">
+                    <a href="https://www.w3schools.com/" target="_blank" rel="noopener noreferrer">
                         Read →
                     </a>
 
                 </article>
-
 
                 <article class="resource-item">
 
                     <div class="resource-icon">💻</div>
 
                     <div class="resource-description">
-
                         <h3>Online Tutorials</h3>
 
                         <p>
                             Step-by-step tutorials for beginners and students.
                         </p>
-
                     </div>
 
-                    <a href="https://developer.mozilla.org/en-US/" target="_blank">
+                    <a href="https://developer.mozilla.org/en-US/" target="_blank" rel="noopener noreferrer">
                         Learn →
                     </a>
 
                 </article>
-
 
                 <article class="resource-item">
 
                     <div class="resource-icon">📝</div>
 
                     <div class="resource-description">
-
                         <h3>Practice & Exercises</h3>
 
                         <p>
                             Test your understanding through practice activities.
                         </p>
-
                     </div>
 
-                    <a href="https://www.freecodecamp.org/" target="_blank">
+                    <a href="https://www.freecodecamp.org/" target="_blank" rel="noopener noreferrer">
                         Practice →
                     </a>
 
                 </article>
-
 
                 <article class="resource-item">
 
                     <div class="resource-icon">🎓</div>
 
                     <div class="resource-description">
-
                         <h3>Career Guidance</h3>
 
                         <p>
                             Discover skills, career paths, and opportunities.
                         </p>
-
                     </div>
 
-                    <a href="https://roadmap.sh/" target="_blank">
+                    <a href="https://roadmap.sh/" target="_blank" rel="noopener noreferrer">
                         Explore →
                     </a>
 
                 </article>
-
 
                 
                 <figure class="study-figure">
 
                     <img
                         src="https://images.unsplash.com/photo-1498050108023-c5249f4df085?auto=format&fit=crop&w=1000&q=85"
-                        alt="A laptop showing a programming project on a desk">
+                        alt="A laptop showing a programming project on a desk"
+                    >
 
                     <figcaption>
                         Consistent practice and curiosity are important parts
@@ -309,7 +459,6 @@ $courses = $stmt->fetchAll();
                 </figure>
 
             </div>
-
 
             
             <aside class="sidebar">
@@ -327,7 +476,6 @@ $courses = $stmt->fetchAll();
 
                 </div>
 
-
                 <div class="sidebar-box">
 
                     <h3>Weekly Study Goals</h3>
@@ -341,7 +489,6 @@ $courses = $stmt->fetchAll();
 
                 </div>
 
-
                 <div class="sidebar-box">
 
                     <h3>Useful Websites</h3>
@@ -349,25 +496,25 @@ $courses = $stmt->fetchAll();
                     <ul class="website-list">
 
                         <li>
-                            <a href="https://www.w3schools.com/" target="_blank">
+                            <a href="https://www.w3schools.com/" target="_blank" rel="noopener noreferrer">
                                 W3Schools
                             </a>
                         </li>
 
                         <li>
-                            <a href="https://developer.mozilla.org/" target="_blank">
+                            <a href="https://developer.mozilla.org/" target="_blank" rel="noopener noreferrer">
                                 MDN Web Docs
                             </a>
                         </li>
 
                         <li>
-                            <a href="https://www.khanacademy.org/" target="_blank">
+                            <a href="https://www.khanacademy.org/" target="_blank" rel="noopener noreferrer">
                                 Khan Academy
                             </a>
                         </li>
 
                         <li>
-                            <a href="https://www.coursera.org/" target="_blank">
+                            <a href="https://www.coursera.org/" target="_blank" rel="noopener noreferrer">
                                 Coursera
                             </a>
                         </li>
@@ -380,14 +527,11 @@ $courses = $stmt->fetchAll();
 
         </section>
 
-
-        
         <section class="media-section section" id="media">
 
             <div class="section-heading">
 
                 <div>
-
                     <p class="small-title">WATCH & LISTEN</p>
 
                     <h2>Multimedia Learning</h2>
@@ -395,11 +539,9 @@ $courses = $stmt->fetchAll();
                     <p>
                         Learn through video and audio content.
                     </p>
-
                 </div>
 
             </div>
-
 
             <div class="media-grid">
 
@@ -413,11 +555,13 @@ $courses = $stmt->fetchAll();
 
                     <video
                         controls
-                        poster="https://images.unsplash.com/photo-1498050108023-c5249f4df085?auto=format&fit=crop&w=900&q=80">
+                        poster="https://images.unsplash.com/photo-1498050108023-c5249f4df085?auto=format&fit=crop&w=900&q=80"
+                    >
 
                         <source
                             src="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"
-                            type="video/mp4">
+                            type="video/mp4"
+                        >
 
                         Your browser does not support the video element.
 
@@ -428,7 +572,6 @@ $courses = $stmt->fetchAll();
                     </p>
 
                 </article>
-
 
                 <article class="media-card audio-card">
 
@@ -442,25 +585,23 @@ $courses = $stmt->fetchAll();
 
                         <source
                             src="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3"
-                            type="audio/mpeg">
+                            type="audio/mpeg"
+                        >
 
                         Your browser does not support the audio element.
 
                     </audio>
-
 
                     <div class="audio-note">
 
                         <span class="audio-symbol">♫</span>
 
                         <div>
-
                             <h4>Study Audio</h4>
 
                             <p>
                                 Audio resource · Listen and learn
                             </p>
-
                         </div>
 
                     </div>
@@ -471,8 +612,6 @@ $courses = $stmt->fetchAll();
 
         </section>
 
-
-    
         <section class="about-section section" id="about">
 
             <div class="about-content">
@@ -498,8 +637,7 @@ $courses = $stmt->fetchAll();
 
     </main>
 
-
-    
+    <!-- FOOTER -->
     <footer class="footer">
 
         <div class="footer-top">
@@ -516,23 +654,17 @@ $courses = $stmt->fetchAll();
 
             </div>
 
-
             <div class="footer-links">
 
                 <a href="#home">Home</a>
-
                 <a href="#courses">Courses</a>
-
                 <a href="#resources">Resources</a>
-
                 <a href="#media">Media</a>
-
                 <a href="#about">About</a>
 
             </div>
 
         </div>
-
 
         <div class="footer-bottom">
 
